@@ -35,5 +35,6 @@
   <Config Name="Default quality" Target="DEFAULT_QUALITY" Default="1080|720|480|original" Mode="" Description="Default quality for new shares." Type="Variable" Display="advanced" Required="false" Mask="false">1080</Config>
   <Config Name="Default expiry (hours)" Target="DEFAULT_EXPIRY_HOURS" Default="168" Mode="" Description="Default expiry for new shares. 0 = never." Type="Variable" Display="advanced" Required="false" Mask="false">168</Config>
   <Config Name="Site name" Target="SITE_NAME" Default="jShare" Mode="" Description="Name shown on embeds and share pages." Type="Variable" Display="advanced" Required="false" Mask="false">jShare</Config>
+  <Config Name="Search: excluded folders" Target="SEARCH_EXCLUDE" Default="" Mode="" Description="Comma-separated folders under the media path to leave out of library search, e.g. backup,sync. Browsing still shows them." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="Time zone" Target="TZ" Default="America/Chicago" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">America/Chicago</Config>
 </Container>

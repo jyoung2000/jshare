@@ -18,6 +18,10 @@
 
 <main class="admin-grid">
   <section class="panel browser">
+    <div class="searchbox">
+      <input id="search" type="search" placeholder="Search all media: movie, show, episode…" autocomplete="off" enterkeyhint="search">
+      <div class="small muted" id="search-status"></div>
+    </div>
     <div class="crumbs" id="crumbs"></div>
     <input id="filter" type="search" placeholder="Filter this folder…" autocomplete="off">
     <ul class="files" id="list"><li class="empty">Loading…</li></ul>
@@ -58,6 +62,17 @@
       </div>
       <label class="check"><input type="checkbox" id="f-dl"> Let viewers download the original file</label>
       <button class="btn" id="create">Create share link</button>
+      <div class="perm-box">
+        <div class="small muted">Permanent link: never expires, and the same file always gets the same link back.</div>
+        <div class="btn-row">
+          <button class="btn ghost" id="perm" type="button">🔗 Get permanent link</button>
+          <button class="btn ghost" id="watch" type="button">▶ Watch in new tab</button>
+        </div>
+        <div class="inline" id="perm-result" hidden>
+          <input id="perm-out" readonly>
+          <a class="btn ghost small" id="perm-open" target="_blank" rel="noopener">Open</a>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -127,6 +142,7 @@ function renderCrumbs() {
   $('#crumbs').innerHTML = html;
 }
 function renderList() {
+  if (inSearch() && searchRes) return renderSearch();
   if (!listing) return;
   const q = $('#filter').value.trim().toLowerCase();
   const hit = (n) => !q || n.toLowerCase().includes(q);
@@ -140,11 +156,122 @@ function renderList() {
 }
 $('#crumbs').addEventListener('click', (e) => { const a = e.target.closest('a'); if (a) { $('#filter').value = ''; browse(a.dataset.dir); } });
 $('#list').addEventListener('click', (e) => {
+  if (e.target.closest('button[data-quick]')) return;
   const li = e.target.closest('li'); if (!li) return;
-  if (li.dataset.dir !== undefined) { $('#filter').value = ''; browse(li.dataset.dir); }
+  if (li.dataset.dir !== undefined) {
+    $('#filter').value = '';
+    if (inSearch()) { $('#search').value = ''; searchRes = null; $('#search-status').textContent = ''; setBrowseVisible(true); }
+    browse(li.dataset.dir);
+  }
   else if (li.dataset.file) pick(li.dataset.file);
 });
 $('#filter').addEventListener('input', renderList);
+
+/* ---------- library search ---------- */
+let searchTimer = null, searchSeq = 0, searchRes = null;
+const inSearch = () => $('#search').value.trim().length > 0;
+function setBrowseVisible(on) { $('#crumbs').hidden = !on; $('#filter').hidden = !on; }
+async function runSearch() {
+  clearTimeout(searchTimer);
+  const q = $('#search').value.trim();
+  if (!q) { searchRes = null; $('#search-status').textContent = ''; setBrowseVisible(true); renderList(); return; }
+  setBrowseVisible(false);
+  const seq = ++searchSeq;
+  let r;
+  try { r = await api('/api/search?limit=150&q=' + encodeURIComponent(q)); }
+  catch (e) { $('#search-status').textContent = 'Search failed: ' + e.message; return; }
+  if (seq !== searchSeq) return;
+  searchRes = r; renderSearch();
+  // keep refreshing while the first index build is still running
+  if (r.indexing && !r.ready) searchTimer = setTimeout(runSearch, 3000);
+}
+function renderSearch() {
+  const r = searchRes; if (!r) return;
+  let st = r.total ? `${r.total.toLocaleString()} file${r.total === 1 ? '' : 's'}` + (r.total > r.files.length ? `, showing the best ${r.files.length}` : '') : 'No files match';
+  if (!r.ready) st += ` · still indexing the library (${r.indexed.toLocaleString()} files so far)…`;
+  else if (r.indexing) st += ' · refreshing index…';
+  $('#search-status').innerHTML = esc(st) + (r.ready && !r.indexing ? ' · <a href="#" id="reindex">rescan</a>' : '');
+  const rows = [];
+  for (const d of r.dirs)
+    rows.push(`<li class="dir" data-dir="${esc(d.path)}"><span class="ico">📁</span><span class="nm">${esc(d.name)}<span class="sub">${esc(d.folder || 'Media')}</span></span></li>`);
+  for (const f of r.files) {
+    const vid = f.kind === 'video' || f.kind === 'audio';
+    rows.push(`<li class="file${picked === f.path ? ' on' : ''}" data-file="${esc(f.path)}"><span class="ico">${ICON[f.kind]}</span>` +
+      `<span class="nm">${esc(f.name)}<span class="sub">${esc(f.folder || 'Media')}</span></span><span class="sz">${size(f.size)}</span>` +
+      (vid ? `<span class="quick"><button class="btn ghost small" data-quick="watch" title="Watch in a new tab (permanent link)">▶</button>` +
+             `<button class="btn ghost small" data-quick="perm" title="Copy a permanent link">🔗</button></span>` : '') + `</li>`);
+  }
+  $('#list').innerHTML = rows.join('') || `<li class="empty">${r.ready ? 'Nothing matches. Try fewer words.' : 'Indexing…'}</li>`;
+}
+$('#search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); });
+$('#search').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') runSearch();
+  if (e.key === 'Escape') { $('#search').value = ''; runSearch(); }
+});
+$('#search-status').addEventListener('click', async (e) => {
+  if (e.target.id !== 'reindex') return;
+  e.preventDefault();
+  try { await api('/api/search/reindex', {method: 'POST'}); toast('Rescanning the library. Results update when it finishes.'); } catch (er) { toast(er.message, true); }
+  setTimeout(runSearch, 800);
+});
+
+/* ---------- permanent links / watch ---------- */
+function openPending() {
+  // Open the tab synchronously inside the click so popup blockers allow it, then point it at the link.
+  const w = window.open('', '_blank');
+  if (w) { try { w.document.title = 'Opening…'; w.document.body.style.cssText = 'background:#111;color:#aaa;font:16px system-ui;padding:2rem'; w.document.body.textContent = 'Preparing your link…'; } catch {} }
+  return w;
+}
+async function permanentShare(body, {watch = false, w = null} = {}) {
+  let s;
+  try { s = await api('/api/shares', {method: 'POST', body: JSON.stringify({...body, expires_hours: 0, reuse: true})}); }
+  catch (e) { if (w) w.close(); toast(e.message, true); return null; }
+  if (watch) {
+    if (w) { w.opener = null; w.location.href = s.url; } else window.open(s.url, '_blank', 'noopener');
+    toast(s.status === 'ready' ? 'Opened ' + s.title : 'Opened. The page plays as soon as processing finishes.');
+  } else {
+    const ok = await copy(s.url);
+    if (body.path === picked) { $('#perm-out').value = s.url; $('#perm-open').href = s.url; $('#perm-result').hidden = false; }
+    const wait = s.status !== 'ready' ? ' · still processing: wait until it shows ready before pasting it into Discord' : '';
+    toast((ok ? 'Permanent link copied: ' : 'Permanent link: ') + s.url + (s.reused ? ' (existing link)' : '') + wait);
+  }
+  loadShares();
+  return s;
+}
+function composerBody() {
+  return {
+    path: picked,
+    title: $('#f-title').value.trim() || null,
+    quality: $('#f-quality').value,
+    start: $('#f-start').value.trim() || null,
+    end: $('#f-end').value.trim() || null,
+    audio_index: $('#aud-row').hidden ? null : Number($('#f-audio').value),
+    sub_index: $('#sub-row').hidden || $('#f-sub').value === '' ? null : Number($('#f-sub').value),
+    allow_download: $('#f-dl').checked,
+    metadata: $('#meta-box').hidden ? false : $('#f-meta').checked,
+    meta_id: $('#f-metaid').value.trim() || null,
+    card: $('#f-card').checked,
+  };
+}
+$('#perm').addEventListener('click', async () => {
+  if (!picked) return;
+  $('#perm').disabled = true;
+  try { await permanentShare(composerBody()); } finally { $('#perm').disabled = false; }
+});
+$('#watch').addEventListener('click', async () => {
+  if (!picked) return;
+  const w = openPending();
+  $('#watch').disabled = true;
+  try { await permanentShare(composerBody(), {watch: true, w}); } finally { $('#watch').disabled = false; }
+});
+$('#list').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-quick]'); if (!b) return;
+  const path = b.closest('li').dataset.file;
+  const watch = b.dataset.quick === 'watch';
+  const w = watch ? openPending() : null;
+  b.disabled = true;
+  try { await permanentShare({path}, {watch, w}); } finally { b.disabled = false; }
+});
 
 /* ---------- composer ---------- */
 function fillSelect(sel, opts, value) {
@@ -174,7 +301,7 @@ async function pick(path) {
   $('#f-start').value = ''; $('#f-end').value = ''; $('#f-dl').checked = false;
   $('#f-metaid').value = ''; $('#f-meta').checked = true; $('#f-card').checked = true;
   for (const id of ['#aud-row', '#sub-row', '#meta-box']) $(id).hidden = true;
-  $('#create').disabled = true;
+  $('#create').disabled = true; $('#perm-result').hidden = true;
   let p;
   try { p = await api('/api/probe?path=' + encodeURIComponent(path)); }
   catch (e) { if (picked === path) $('#c-info').textContent = 'Could not read this file: ' + e.message; return; }

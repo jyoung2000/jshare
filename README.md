@@ -25,6 +25,8 @@ Every share also gets a poster JPEG and a short preview MP4. A share link only g
 
 Admin UI features: a folder browser for the NAS, clip start/end times (share a single scene), an audio track picker (for dual-audio anime), burned-in subtitles (both text ASS/SRT and image PGS/DVD), quality presets, an expiry time, an optional original-file download, view counts, and delete or retry.
 
+**Search and permanent links.** The search box at the top of the admin UI searches the whole library (file and folder names, every word must match, e.g. `breaking bad s01e01`). The index is built in the background at startup and refreshed every `SEARCH_REFRESH_MINUTES`; use *rescan* after adding files. Next to each video in the results, **▶** opens it in a new tab and **🔗** copies a link. Both make a **permanent** link that never expires, and asking again for the same file (same quality/clip/tracks) returns the same link instead of making a new copy. The composer has the same two buttons, which use whatever quality, tracks and clip you picked. A permanent link stays until you delete it in the Shares list; transcoded copies stay in `/cache` for as long as the link exists.
+
 ## Movie, TV and anime info
 
 Video shares can carry the poster, title, IMDb rating, plot and more:
@@ -98,6 +100,8 @@ On a tailnet machine that can reach the container (for example the Unraid Tailsc
 | `DEFAULT_QUALITY` | `1080` | `original`, `1080`, `720` or `480`. Caps the short side and the bitrate (16 / 8 / 4 / 1.5 Mbps). |
 | `DEFAULT_EXPIRY_HOURS` | `168` | Default expiry for new shares, `0` = never. Expired shares and their cache files are deleted automatically. |
 | `PREVIEW_SECONDS` | `8` | Length of the iMessage/other-app preview clip |
+| `SEARCH_REFRESH_MINUTES` | `60` | How often the library search index is rebuilt (the admin UI also has a *rescan* link) |
+| `SEARCH_EXCLUDE` | *(empty)* | Comma-separated folders (relative to the media folder) to leave out of search, e.g. `backup,sync`. Browsing still shows them. |
 | `MAX_CONCURRENT_JOBS` | `1` | Transcodes running at once |
 | `X264_PRESET` | `veryfast` | CPU encoder speed/quality tradeoff |
 | `FULL_VIDEO_BOTS` | `discordbot` | User-agent substrings that get the full video in `og:video`. All other crawlers get the preview clip. |

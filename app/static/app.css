@@ -157,3 +157,16 @@ label.check input { width: auto; }
   .admin-grid { grid-template-columns: 1fr; height: auto; }
   .files { max-height: 50vh; }
 }
+
+/* library search + permanent links */
+.searchbox { display: flex; flex-direction: column; gap: 4px; }
+.searchbox #search { font-size: .95rem; }
+.searchbox #search-status a { color: var(--accent); }
+.crumbs[hidden], #filter[hidden], .inline[hidden] { display: none; }
+.files .nm .sub { display: block; color: var(--muted); font-size: .72rem; overflow: hidden; text-overflow: ellipsis; }
+.files .quick { display: flex; gap: 4px; flex: none; }
+.files .quick .btn { padding: .2rem .45rem; }
+.perm-box { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn-row .btn { flex: 1; }
+#perm-out { flex: 1; min-width: 0; }

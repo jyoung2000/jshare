@@ -36,6 +36,10 @@ MAX_JOBS = max(1, _int("MAX_CONCURRENT_JOBS", 1))
 DEFAULT_QUALITY = _env("DEFAULT_QUALITY", "1080")
 DEFAULT_EXPIRY_HOURS = _int("DEFAULT_EXPIRY_HOURS", 168)  # 0 = never
 PREVIEW_SECONDS = max(3, _int("PREVIEW_SECONDS", 8))
+# Library search: how often the background index is rebuilt, and top-level (or relative)
+# folders to leave out of search results, e.g. "backup,sync". Browsing still shows them.
+SEARCH_REFRESH_MINUTES = _int("SEARCH_REFRESH_MINUTES", 60)
+SEARCH_EXCLUDE = [x.strip().strip("/") for x in _env("SEARCH_EXCLUDE").split(",") if x.strip()]
 # Crawlers whose user agent matches one of these get the full video in og:video.
 # Everyone else (iMessage, Telegram, Slack, ...) gets the short preview clip,
 # because iMessage only plays inline previews under ~10 MB.

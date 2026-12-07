@@ -27,6 +27,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from . import config, db, media, metadata
+from .search import INDEX
 
 log = logging.getLogger("jshare")
 BASE = Path(__file__).parent
@@ -457,6 +458,17 @@ def api_browse(path: str = ""):
     return {"path": here, "parent": parent, "dirs": dirs, "files": files}
 
 
+@adm.get("/api/search", dependencies=[Depends(require_admin)])
+def api_search(q: str = "", limit: int = 100, kinds: str = ""):
+    ks = {k for k in kinds.split(",") if k in ("video", "audio", "image")} or None
+    return INDEX.search(q[:200], max(1, min(limit, 500)), ks)
+
+
+@adm.post("/api/search/reindex", dependencies=[Depends(require_admin)])
+def api_reindex():
+    return {"started": INDEX.rebuild_async(), "indexing": True}
+
+
 @adm.get("/api/probe", dependencies=[Depends(require_admin)])
 async def api_probe(path: str):
     p = safe_media_path(path)
@@ -505,6 +517,7 @@ class ShareIn(BaseModel):
     metadata: bool = True          # look up movie/TV/anime info
     meta_id: str | None = None     # manual match: IMDb/TMDB id or link
     card: bool = True              # use the info card as the embed image
+    reuse: bool = False            # return an existing permanent share of the same file + options
 
 
 class MetaIn(BaseModel):
@@ -544,8 +557,15 @@ async def api_create(body: ShareIn):
         "card": body.card, "auto_title": not (body.title or "").strip(),
     }
     title = (body.title or "").strip()[:200] or pretty_title(p)
+    expires_at = _expiry(body.expires_hours)
+    if body.reuse and expires_at is None:
+        same = ("quality", "start", "end", "audio_index", "sub_index")
+        for old in db.all_shares():
+            if (old["src_path"] == rel_media(p) and old["expires_at"] is None and old["status"] != "error"
+                    and all(old["options"].get(k) == opts[k] for k in same)):
+                return {**share_json(old), "reused": True}
     token = secrets.token_urlsafe(8)
-    s = db.create(token, kind, rel_media(p), title, _expiry(body.expires_hours), opts)
+    s = db.create(token, kind, rel_media(p), title, expires_at, opts)
     await media.QUEUE.put(token)
     return share_json(s)
 
@@ -629,6 +649,7 @@ def api_delete(token: str):
 async def lifespan(_app: FastAPI):
     tasks = [asyncio.create_task(media.worker(i)) for i in range(config.MAX_JOBS)]
     tasks.append(asyncio.create_task(media.janitor()))
+    INDEX.start(ARTWORK_RE)
     for t in db.pending_tokens():  # resume work interrupted by a restart
         db.update(t, status="queued", progress=0)
         await media.QUEUE.put(t)
