@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ site }} · Admin</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<style>:root { --accent: {{ theme }}; }</style>
+<script id="cfg" type="application/json">{{ cfg | tojson }}</script>
+</head>
+<body class="admin">
+<header class="topbar">
+  <div class="brand"><img src="/static/favicon.svg" alt=""> {{ site }}</div>
+  <div class="muted small" id="base"></div>
+  <form method="post" action="/logout"><button class="btn ghost small" type="submit">Sign out</button></form>
+</header>
+
+<main class="admin-grid">
+  <section class="panel browser">
+    <div class="crumbs" id="crumbs"></div>
+    <input id="filter" type="search" placeholder="Filter this folder…" autocomplete="off">
+    <ul class="files" id="list"><li class="empty">Loading…</li></ul>
+  </section>
+
+  <section class="panel composer">
+    <div id="composer-empty" class="muted empty-state">Pick a video, song or image on the left to share it.</div>
+    <div id="composer" hidden>
+      <h2 id="c-name"></h2>
+      <p class="muted small" id="c-info"></p>
+      <label>Title <input id="f-title" maxlength="200"></label>
+      <div class="row">
+        <label id="q-row">Quality <select id="f-quality"></select></label>
+        <label>Expires <select id="f-exp"></select></label>
+      </div>
+      <div class="row" id="clip-row">
+        <label>Clip start <input id="f-start" placeholder="0:00"></label>
+        <label>Clip end <input id="f-end" placeholder="end of file"></label>
+      </div>
+      <label id="aud-row">Audio track <select id="f-audio"></select></label>
+      <label id="sub-row">Burn in subtitles <select id="f-sub"></select></label>
+      <div id="meta-box" class="meta-box" hidden>
+        <div class="meta-head">
+          <img id="m-poster" alt="" hidden>
+          <div class="meta-txt">
+            <div class="small muted">Movie / TV info</div>
+            <div id="m-title" class="m-title"></div>
+            <div id="m-line" class="small muted"></div>
+            <div id="m-src" class="small muted"></div>
+          </div>
+        </div>
+        <div class="inline">
+          <input id="f-metaid" placeholder="Wrong match? Paste an IMDb or TMDB link">
+          <button class="btn ghost small" id="m-lookup" type="button">Look up</button>
+        </div>
+        <label class="check"><input type="checkbox" id="f-meta" checked> Add movie/TV info to the link</label>
+        <label class="check"><input type="checkbox" id="f-card" checked> Use the poster card as the embed image</label>
+      </div>
+      <label class="check"><input type="checkbox" id="f-dl"> Let viewers download the original file</label>
+      <button class="btn" id="create">Create share link</button>
+    </div>
+  </section>
+
+  <section class="panel shares-panel">
+    <h2>Shares</h2>
+    <div id="shares" class="shares"><p class="muted">Loading…</p></div>
+  </section>
+</main>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+const CFG = JSON.parse(document.getElementById('cfg').textContent);
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ICON = {video: '🎬', audio: '🎵', image: '🖼️'};
+let cwd = '', listing = null, picked = null, pollTimer = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...opts});
+  if (r.status === 401) { location.href = '/login'; throw new Error('Signed out'); }
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { const j = await r.json(); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch {}
+    throw new Error(msg);
+  }
+  return r.status === 204 ? null : r.json();
+}
+function size(b) {
+  if (!b) return '';
+  const u = ['B','KB','MB','GB','TB']; let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return (i < 2 ? b.toFixed(0) : b.toFixed(1)) + ' ' + u[i];
+}
+function dur(s) {
+  s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0');
+}
+function when(ts) {
+  if (!ts) return 'never expires';
+  const d = ts * 1000 - Date.now();
+  if (d <= 0) return 'expired';
+  const h = d / 3.6e6;
+  return 'expires in ' + (h < 1 ? Math.ceil(h * 60) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days');
+}
+function toast(msg, bad = false) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 3500);
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch {}
+  ta.remove(); return ok;
+}
+
+/* ---------- browser ---------- */
+async function browse(path) {
+  try { listing = await api('/api/browse?path=' + encodeURIComponent(path)); }
+  catch (e) { toast(e.message, true); return; }
+  cwd = listing.path; renderCrumbs(); renderList();
+}
+function renderCrumbs() {
+  const parts = cwd ? cwd.split('/') : [];
+  let acc = '', html = `<a data-dir="">Media</a>`;
+  for (const p of parts) { acc = acc ? acc + '/' + p : p; html += ` / <a data-dir="${esc(acc)}">${esc(p)}</a>`; }
+  $('#crumbs').innerHTML = html;
+}
+function renderList() {
+  if (!listing) return;
+  const q = $('#filter').value.trim().toLowerCase();
+  const hit = (n) => !q || n.toLowerCase().includes(q);
+  const rows = [];
+  if (listing.parent !== null) rows.push(`<li class="dir" data-dir="${esc(listing.parent)}"><span class="ico">↩</span><span class="nm">..</span></li>`);
+  for (const d of listing.dirs) if (hit(d.name))
+    rows.push(`<li class="dir" data-dir="${esc(d.path)}"><span class="ico">📁</span><span class="nm">${esc(d.name)}</span></li>`);
+  for (const f of listing.files) if (hit(f.name))
+    rows.push(`<li class="file${picked === f.path ? ' on' : ''}" data-file="${esc(f.path)}"><span class="ico">${ICON[f.kind]}</span><span class="nm">${esc(f.name)}</span><span class="sz">${size(f.size)}</span></li>`);
+  $('#list').innerHTML = rows.join('') || '<li class="empty">Nothing playable here</li>';
+}
+$('#crumbs').addEventListener('click', (e) => { const a = e.target.closest('a'); if (a) { $('#filter').value = ''; browse(a.dataset.dir); } });
+$('#list').addEventListener('click', (e) => {
+  const li = e.target.closest('li'); if (!li) return;
+  if (li.dataset.dir !== undefined) { $('#filter').value = ''; browse(li.dataset.dir); }
+  else if (li.dataset.file) pick(li.dataset.file);
+});
+$('#filter').addEventListener('input', renderList);
+
+/* ---------- composer ---------- */
+function fillSelect(sel, opts, value) {
+  sel.innerHTML = opts.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join('');
+  if (value !== undefined) sel.value = String(value);
+}
+fillSelect($('#f-quality'), CFG.qualities.map((q) => [q, q === 'original' ? 'Original size' : q + 'p']), CFG.default_quality);
+const EXP = [[1, '1 hour'], [24, '24 hours'], [168, '7 days'], [720, '30 days'], [0, 'Never']];
+if (!EXP.some(([h]) => h === CFG.default_expiry)) EXP.unshift([CFG.default_expiry, CFG.default_expiry + ' hours']);
+fillSelect($('#f-exp'), EXP, CFG.default_expiry);
+
+function trackLabel(t, i) {
+  const bits = [t.lang ? t.lang.toUpperCase() : 'Track ' + (i + 1)];
+  if (t.title) bits.push(t.title);
+  bits.push(t.codec + (t.channels ? ' ' + t.channels + 'ch' : ''));
+  if (t.forced) bits.push('forced');
+  if (t.bitmap) bits.push('image subs');
+  return bits.join(' · ');
+}
+
+async function pick(path) {
+  picked = path; renderList();
+  const name = path.split('/').pop();
+  $('#composer-empty').hidden = true; $('#composer').hidden = false;
+  $('#c-name').textContent = name; $('#c-info').textContent = 'Reading file…';
+  $('#f-title').value = ''; $('#f-title').placeholder = name.replace(/\.[^.]+$/, '');
+  $('#f-start').value = ''; $('#f-end').value = ''; $('#f-dl').checked = false;
+  $('#f-metaid').value = ''; $('#f-meta').checked = true; $('#f-card').checked = true;
+  for (const id of ['#aud-row', '#sub-row', '#meta-box']) $(id).hidden = true;
+  $('#create').disabled = true;
+  let p;
+  try { p = await api('/api/probe?path=' + encodeURIComponent(path)); }
+  catch (e) { if (picked === path) $('#c-info').textContent = 'Could not read this file: ' + e.message; return; }
+  if (picked !== path) return;
+  const info = [p.kind];
+  if (p.width) info.push(p.width + '×' + p.height);
+  if (p.duration && p.kind !== 'image') info.push(dur(p.duration));
+  if (p.vcodec && p.kind === 'video') info.push(p.vcodec + (p.hdr ? ' HDR' : ''));
+  info.push(size(p.size));
+  $('#c-info').textContent = info.join(' · ');
+  $('#q-row').hidden = p.kind !== 'video';
+  $('#clip-row').hidden = p.kind === 'image';
+  if (p.audio.length > 1) {
+    $('#aud-row').hidden = false;
+    fillSelect($('#f-audio'), p.audio.map((t, i) => [t.index, trackLabel(t, i)]),
+      (p.audio.find((t) => t.default) || p.audio[0]).index);
+  }
+  if (p.kind === 'video' && p.subs.length) {
+    $('#sub-row').hidden = false;
+    fillSelect($('#f-sub'), [['', 'None']].concat(p.subs.map((t, i) => [t.index, trackLabel(t, i)])), '');
+  }
+  $('#create').disabled = false;
+  if (p.kind === 'video') lookupMeta(path);
+}
+
+const SRC = {nfo: '.nfo file', files: 'folder artwork', tmdb: 'TMDB', omdb: 'OMDb (IMDb)'};
+async function lookupMeta(path, id = '') {
+  $('#meta-box').hidden = false; $('#m-poster').hidden = true;
+  $('#m-title').textContent = 'Looking up…'; $('#m-line').textContent = ''; $('#m-src').textContent = '';
+  let r;
+  try { r = await api('/api/meta?path=' + encodeURIComponent(path) + '&id=' + encodeURIComponent(id)); }
+  catch (e) { if (picked === path) $('#m-title').textContent = 'Lookup failed: ' + e.message; return; }
+  if (picked !== path) return;
+  if (!r.matched) {
+    $('#m-title').textContent = 'No match found';
+    $('#m-line').textContent = (r.online.tmdb || r.online.omdb)
+      ? 'Paste an IMDb or TMDB link above to match it by hand.'
+      : 'No .nfo or artwork next to this file. Add TMDB_API_KEY / OMDB_API_KEY for online lookups.';
+  } else {
+    $('#m-title').textContent = r.title;
+    $('#m-line').textContent = r.line || '';
+    $('#m-src').innerHTML = 'From ' + r.sources.map((x) => SRC[x] || x).join(' + ') +
+      (r.link ? ` · <a href="${esc(r.link)}" target="_blank" rel="noopener">check</a>` : '');
+    if (r.poster) { $('#m-poster').src = r.poster + '?t=' + Date.now(); $('#m-poster').hidden = false; }
+    $('#f-title').placeholder = r.title;
+  }
+  if (r.errors && r.errors.length) $('#m-src').append(' · ' + r.errors.join('; '));
+}
+$('#m-lookup').addEventListener('click', () => picked && lookupMeta(picked, $('#f-metaid').value.trim()));
+$('#f-metaid').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#m-lookup').click(); });
+
+$('#create').addEventListener('click', async () => {
+  if (!picked) return;
+  const body = {
+    path: picked,
+    title: $('#f-title').value.trim() || null,
+    quality: $('#f-quality').value,
+    expires_hours: Number($('#f-exp').value),
+    start: $('#f-start').value.trim() || null,
+    end: $('#f-end').value.trim() || null,
+    audio_index: $('#aud-row').hidden ? null : Number($('#f-audio').value),
+    sub_index: $('#sub-row').hidden || $('#f-sub').value === '' ? null : Number($('#f-sub').value),
+    allow_download: $('#f-dl').checked,
+    metadata: $('#meta-box').hidden ? false : $('#f-meta').checked,
+    meta_id: $('#f-metaid').value.trim() || null,
+    card: $('#f-card').checked,
+  };
+  $('#create').disabled = true;
+  try {
+    await api('/api/shares', {method: 'POST', body: JSON.stringify(body)});
+    toast('Share created. Its link unlocks when processing finishes.');
+    loadShares();
+  } catch (e) { toast(e.message, true); }
+  finally { $('#create').disabled = false; }
+});
+
+/* ---------- shares ---------- */
+function shareCard(s) {
+  const busy = s.status === 'queued' || s.status === 'processing';
+  const pct = Math.round((s.progress || 0) * 100);
+  const thumb = s.thumb ? `<img src="${s.thumb}" alt="" loading="lazy">` : `<div class="ph">${ICON[s.kind] || '⏳'}</div>`;
+  let status;
+  if (busy) status = `<div class="bar"><span style="width:${pct}%"></span></div><span class="small muted">${s.status === 'queued' ? 'Queued' : 'Processing ' + pct + '%'}</span>`;
+  else if (s.status === 'error') status = `<span class="small error" title="${esc(s.error)}">Failed: ${esc((s.error || '').slice(0, 140))}</span>`;
+  else {
+    const bits = [s.mode];
+    if (s.width) bits.push(s.width + '×' + s.height);
+    if (s.duration && s.kind !== 'image') bits.push(dur(s.duration));
+    bits.push(size(s.size), s.views + ' view' + (s.views === 1 ? '' : 's'), when(s.expires_at));
+    status = `<span class="small muted">${esc(bits.join(' · '))}</span>`;
+  }
+  const ready = s.status === 'ready' && !s.expired;
+  return `<div class="share-card" data-token="${s.token}">
+    <div class="thumb">${thumb}</div>
+    <div class="body">
+      <div class="t">${esc(s.title)}</div>
+      ${s.meta && s.meta.matched && s.meta.line ? `<span class="small meta-line">${esc(s.meta.line)}</span>` : ''}
+      ${status}
+      <div class="actions">
+        <button class="btn small" data-act="copy" ${ready ? '' : 'disabled'}>Copy link</button>
+        <a class="btn ghost small" href="${esc(s.url)}" target="_blank" rel="noopener">Open</a>
+        ${ready && s.kind === 'video' ? '<button class="btn ghost small" data-act="meta">Match</button>' : ''}
+        ${s.status === 'error' ? '<button class="btn ghost small" data-act="retry">Retry</button>' : ''}
+        <button class="btn ghost small danger" data-act="delete">Delete</button>
+      </div>
+    </div></div>`;
+}
+let SHARES = [];
+async function loadShares() {
+  clearTimeout(pollTimer);
+  try { SHARES = await api('/api/shares'); } catch (e) { return; }
+  $('#shares').innerHTML = SHARES.length ? SHARES.map(shareCard).join('') : '<p class="muted">No shares yet.</p>';
+  if (SHARES.some((s) => s.status === 'queued' || s.status === 'processing')) pollTimer = setTimeout(loadShares, 2000);
+}
+$('#shares').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const token = b.closest('.share-card').dataset.token;
+  const s = SHARES.find((x) => x.token === token);
+  if (b.dataset.act === 'copy') toast((await copy(s.url)) ? 'Link copied: ' + s.url : 'Copy failed. Link: ' + s.url, false);
+  if (b.dataset.act === 'meta') {
+    const v = prompt('IMDb or TMDB link / ID for this share.\nLeave empty to re-detect from the .nfo, folder and filename.', s.options.meta_id || '');
+    if (v === null) return;
+    b.disabled = true; b.textContent = 'Matching…';
+    try {
+      const r = await api(`/api/shares/${token}/meta`, {method: 'POST', body: JSON.stringify({meta_id: v.trim() || null})});
+      toast(r.meta && r.meta.matched ? 'Matched: ' + r.meta.title + '. Re-paste the link with ?v=2 if Discord already cached it.' : 'No match found', !(r.meta && r.meta.matched));
+    } catch (er) { toast(er.message, true); }
+    loadShares();
+  }
+  if (b.dataset.act === 'retry') { try { await api(`/api/shares/${token}/retry`, {method: 'POST'}); loadShares(); } catch (er) { toast(er.message, true); } }
+  if (b.dataset.act === 'delete' && confirm(`Delete "${s.title}"? The link stops working right away.`)) {
+    try { await api('/api/shares/' + token, {method: 'DELETE'}); loadShares(); } catch (er) { toast(er.message, true); }
+  }
+});
+
+$('#base').textContent = 'Links go out as ' + CFG.public_base + (CFG.hwaccel !== 'none' ? ' · GPU: ' + CFG.hwaccel : '');
+browse('');
+loadShares();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+services:
+  jshare:
+    image: ghcr.io/jyoung2000/jshare:latest   # built by GitHub Actions
+    # build: .                                 # uncomment to build from this folder instead
+    container_name: jshare
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: America/Chicago
+    ports:
+      - "8780:8780"   # public share links: point the tunnel / reverse proxy HERE only
+      - "8781:8781"   # admin UI: LAN only, never expose this one
+    devices:
+      - /dev/dri:/dev/dri   # Intel iGPU for HWACCEL=vaapi; delete these two lines for CPU-only
+    volumes:
+      - /mnt/jnas/jMedia:/media:ro                    # your media, mounted read-only
+      - /mnt/user/appdata/jshare/data:/data           # share database
+      - /mnt/user/appdata/jshare/cache:/cache         # transcoded files, thumbs, preview clips

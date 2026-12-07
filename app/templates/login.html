@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · {{ site }}</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<style>:root { --accent: {{ theme }}; }</style>
+</head>
+<body class="share">
+<form class="center-card" method="post" action="/login">
+  <h1>{{ site }}</h1>
+  <p class="muted">Admin sign in</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <input type="password" name="password" placeholder="Password" autocomplete="current-password" autofocus required>
+  <button class="btn" type="submit">Sign in</button>
+</form>
+</body>
+</html>

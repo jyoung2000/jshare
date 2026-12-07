@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ s.title }} · {{ site }}</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="{{ theme }}">
+<meta property="og:site_name" content="{{ site }}">
+<meta property="og:title" content="{{ s.title }}">
+<meta property="og:description" content="{{ desc }}">
+<meta property="og:url" content="{{ u.page }}">
+<meta name="twitter:title" content="{{ s.title }}">
+<meta name="twitter:description" content="{{ desc }}">
+{% if ready %}
+<meta property="og:image" content="{{ og_image }}">
+<meta property="og:image:secure_url" content="{{ og_image }}">
+<meta property="og:image:type" content="{{ og_image_type }}">
+<meta property="og:image:width" content="{{ og_w }}">
+<meta property="og:image:height" content="{{ og_h }}">
+<meta name="twitter:image" content="{{ og_image }}">
+{% if og_video %}
+<meta property="og:type" content="video.other">
+<meta property="og:video" content="{{ og_video }}">
+<meta property="og:video:url" content="{{ og_video }}">
+<meta property="og:video:secure_url" content="{{ og_video }}">
+<meta property="og:video:type" content="video/mp4">
+<meta property="og:video:width" content="{{ vw }}">
+<meta property="og:video:height" content="{{ vh }}">
+<meta property="og:video:duration" content="{{ s.duration | int }}">
+<meta name="twitter:card" content="player">
+<meta name="twitter:player" content="{{ u.embed }}">
+<meta name="twitter:player:width" content="{{ vw }}">
+<meta name="twitter:player:height" content="{{ vh }}">
+<meta name="twitter:player:stream" content="{{ og_video }}">
+<meta name="twitter:player:stream:content_type" content="video/mp4">
+{% else %}
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+{% endif %}
+{% else %}
+<meta property="og:type" content="website">
+<meta http-equiv="refresh" content="10">
+{% endif %}
+{% if meta %}<link rel="alternate" type="application/json+oembed" href="{{ u.oembed }}" title="{{ s.title }}">{% endif %}
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<style>:root { --accent: {{ theme }}; }</style>
+</head>
+<body class="share">
+{% if meta and (meta.backdrop or meta.still) %}
+<div class="page-backdrop" style="background-image: url('/m/{{ s.token }}/{{ 'backdrop' if meta.backdrop else 'still' }}.jpg')"></div>
+{% endif %}
+<main class="share-wrap">
+  <div class="stage">
+    {% if not ready %}
+      <div class="processing">
+        {% if s.status == 'error' %}
+          <p>This share couldn't be prepared.</p>
+        {% else %}
+          <div class="spinner"></div>
+          <p>Getting this ready… {{ pct }}%</p>
+          <p class="muted">This page refreshes by itself.</p>
+        {% endif %}
+      </div>
+    {% elif s.kind == 'image' %}
+      <img class="media" src="{{ inline_image }}" alt="{{ s.title }}" width="{{ s.width }}" height="{{ s.height }}">
+    {% else %}
+      <video class="media" controls playsinline preload="metadata"
+             poster="/t/{{ s.token }}.jpg" src="/v/{{ s.token }}.mp4"
+             style="aspect-ratio: {{ s.width or 16 }} / {{ s.height or 9 }}"></video>
+    {% endif %}
+  </div>
+  {% if meta %}
+  <section class="details">
+    {% if meta.poster %}<img class="poster" src="/m/{{ s.token }}/poster.jpg" alt="Poster">{% endif %}
+    <div class="details-body">
+      {% if meta.type == 'episode' and meta.show %}
+        <p class="eyebrow">{{ meta.show }}{% if ep_tag %} · {{ ep_tag }}{% endif %}</p>
+      {% endif %}
+      <h1>{{ meta.title or s.title }}</h1>
+      {% set facts = [meta.year, runtime, meta.certification, (meta.genres or [])|join(', ')] | select | list %}
+      {% if facts %}<p class="facts">{{ facts | join('  ·  ') }}</p>{% endif %}
+      {% if rating %}
+        <p class="rating">
+          {% if link_url %}<a href="{{ link_url }}" target="_blank" rel="noopener">{% endif %}
+          <span class="star">★</span> <b>{{ '%.1f' | format(meta.rating) }}</b><span class="muted">/10{% if meta.rating_source %} {{ meta.rating_source }}{% endif %}{% if meta.rating_scope == 'series' %} (series){% endif %}</span>
+          {% if link_url %}</a>{% endif %}
+        </p>
+      {% endif %}
+      {% if meta.tagline and meta.type == 'movie' %}<p class="tagline">{{ meta.tagline }}</p>{% endif %}
+      {% set plot = meta.plot or meta.show_plot %}
+      {% if plot %}<p class="plot">{{ plot }}</p>{% endif %}
+      {% if meta.directors or meta.cast %}
+        <p class="people muted">
+          {% if meta.directors %}Directed by {{ meta.directors | join(', ') }}{% endif %}
+          {% if meta.directors and meta.cast %}<br>{% endif %}
+          {% if meta.cast %}Starring {{ meta.cast[:4] | join(', ') }}{% endif %}
+        </p>
+      {% endif %}
+      {% if download %}<a class="btn" href="/d/{{ s.token }}">Download original</a>{% endif %}
+    </div>
+  </section>
+  {% else %}
+  <div class="share-meta">
+    <div>
+      <h1>{{ s.title }}</h1>
+      {% if ready %}<p class="muted">{{ desc }}</p>{% endif %}
+    </div>
+    {% if ready and download %}<a class="btn" href="/d/{{ s.token }}">Download original</a>{% endif %}
+  </div>
+  {% endif %}
+</main>
+<footer class="share-foot">
+  Shared with {{ site }}
+  {% if meta and 'tmdb' in meta.sources %}<br>Movie and TV info from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.{% endif %}
+  {% if meta and 'omdb' in meta.sources %}<br>IMDb ratings via OMDb.{% endif %}
+</footer>
+</body>
+</html>

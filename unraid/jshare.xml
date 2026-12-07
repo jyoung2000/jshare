@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>jshare</Name>
+  <Repository>ghcr.io/jyoung2000/jshare:latest</Repository>
+  <Registry>https://github.com/jyoung2000/jshare/pkgs/container/jshare</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/jyoung2000/jshare/issues</Support>
+  <Project>https://github.com/jyoung2000/jshare</Project>
+  <Overview>Share movies, shows, clips, music and photos from your NAS as links that play inline in Discord and iMessage, with poster cards, IMDb ratings and episode info from your .nfo files, TMDB and OMDb. Port 8780 serves the public share links (expose it through a tunnel or reverse proxy). Port 8781 is the admin UI (keep it on the LAN).</Overview>
+  <Category>MediaServer:Video Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8781]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/jyoung2000/jshare/main/unraid/jshare.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/jyoung2000/jshare/main/unraid/icon.png</Icon>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="Public share port" Target="8780" Default="8780" Mode="tcp" Description="Share links. Point your Cloudflare tunnel / Tailscale Funnel / reverse proxy at this port only." Type="Port" Display="always" Required="true" Mask="false">8780</Config>
+  <Config Name="Admin UI port" Target="8781" Default="8781" Mode="tcp" Description="Admin UI. LAN only, never expose this port." Type="Port" Display="always" Required="true" Mask="false">8781</Config>
+  <Config Name="Media (read-only)" Target="/media" Default="/mnt/user/" Mode="ro" Description="Folder with your movies, TV and anime. Mounted read-only." Type="Path" Display="always" Required="true" Mask="false">/mnt/jnas/jMedia</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/jshare/data" Mode="rw" Description="Share database and secret key." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/jshare/data</Config>
+  <Config Name="Cache" Target="/cache" Default="/mnt/user/appdata/jshare/cache" Mode="rw" Description="Transcoded videos, thumbnails, preview clips and poster cards. Can grow to several GB; expired shares are cleaned up automatically." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/jshare/cache</Config>
+  <Config Name="Intel GPU" Target="/dev/dri" Default="/dev/dri" Mode="" Description="Intel iGPU for hardware encoding (HWACCEL=vaapi). Remove this if /dev/dri doesn't exist on the server." Type="Device" Display="advanced" Required="false" Mask="false">/dev/dri</Config>
+  <Config Name="Public base URL" Target="PUBLIC_BASE_URL" Default="https://share.example.com" Mode="" Description="Public https address people open. Must be https for Discord to play videos inline." Type="Variable" Display="always" Required="true" Mask="false">https://share.example.com</Config>
+  <Config Name="Admin password" Target="ADMIN_PASSWORD" Default="" Mode="" Description="Password for the admin UI on port 8781." Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Hardware acceleration" Target="HWACCEL" Default="vaapi|none" Mode="" Description="vaapi = Intel iGPU (falls back to CPU automatically), none = CPU only." Type="Variable" Display="always" Required="false" Mask="false">vaapi</Config>
+  <Config Name="TMDB API key" Target="TMDB_API_KEY" Default="" Mode="" Description="Optional, free: themoviedb.org/settings/api. Posters, plots and episode titles for files without an .nfo." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="OMDb API key" Target="OMDB_API_KEY" Default="" Mode="" Description="Optional, free: omdbapi.com/apikey.aspx. IMDb ratings." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Default quality" Target="DEFAULT_QUALITY" Default="1080|720|480|original" Mode="" Description="Default quality for new shares." Type="Variable" Display="advanced" Required="false" Mask="false">1080</Config>
+  <Config Name="Default expiry (hours)" Target="DEFAULT_EXPIRY_HOURS" Default="168" Mode="" Description="Default expiry for new shares. 0 = never." Type="Variable" Display="advanced" Required="false" Mask="false">168</Config>
+  <Config Name="Site name" Target="SITE_NAME" Default="jShare" Mode="" Description="Name shown on embeds and share pages." Type="Variable" Display="advanced" Required="false" Mask="false">jShare</Config>
+  <Config Name="Time zone" Target="TZ" Default="America/Chicago" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">America/Chicago</Config>
+</Container>
