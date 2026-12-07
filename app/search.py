@@ -17,6 +17,8 @@ log = logging.getLogger("jshare.search")
 
 _SPLIT = re.compile(r"[\s._\-\[\]()]+")
 KIND_ORDER = {"video": 0, "audio": 1, "image": 2}
+# Player/scraper side folders full of thumbnails (Jellyfin trickplay, Kodi extrafanart, ...)
+JUNK_DIRS = {"extrafanart", "extrathumbs", "trickplay", "metadata", "@eadir", "#recycle", "$recycle.bin"}
 
 
 def norm(s: str) -> str:
@@ -67,7 +69,7 @@ class Index:
                 rel_dir = "" if rel_dir == "." else rel_dir
                 keep = []
                 for d in dnames:
-                    if d.startswith((".", "@")):
+                    if d.startswith((".", "@")) or d.lower().endswith(".trickplay") or d.lower() in JUNK_DIRS:
                         continue
                     r = f"{rel_dir}/{d}" if rel_dir else d
                     if r.lower() in skip or (not rel_dir and d.lower() in skip):
